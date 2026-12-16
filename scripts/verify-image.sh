@@ -23,7 +23,7 @@ image="${images[0]}"
 manifest="${manifests[0]}"
 
 # sysupgrade -T on the router checks supported_devices from the metadata appended to the image.
-metadata="$(tail -c 65536 "$image" | grep -ao '{"metadata_version".*' | head -n 1 || true)"
+metadata="$(tail -c 65536 "$image" | grep -aoE '\{ *"metadata_version".*' | head -n 1 || true)"
 if [ -z "$metadata" ]; then
   fail "no sysupgrade metadata found at the end of $(basename "$image")"
 elif ! jq -e --arg b "$board" '.supported_devices | index($b)' <<<"$metadata" >/dev/null; then
