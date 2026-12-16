@@ -1,0 +1,135 @@
+name: Build image
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: ImmortalWrt release version
+        default: "25.12.2"
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/build.yml"
+      - "config/**"
+      - "files/**"
+      - "keys/**"
+      - "scripts/patch-imagebuilder.py"
+      - "scripts/verify-image.sh"
+  schedule:
+    # Weekly rebuild so the image picks up package updates within the release.
+    - cron: "0 21 * * 0"
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  VERSION: ${{ inputs.version || '25.12.2' }}
+  TARGET: mediatek
+  SUBTARGET: filogic
+  PROFILE: xiaomi_mi-router-ax3000t-ubootmod
+  BOARD: xiaomi,mi-router-ax3000t-ubootmod
+  # The ubi partition is 112 MiB; keep at least 32 MiB of it for the overlay.
+  MAX_IMAGE_MIB: "80"
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential gawk gettext file jq rsync unzip wget zstd \
+            libncurses-dev libssl-dev zlib1g-dev xsltproc python3
+
+      - name: Fetch ImageBuilder
+        run: |
+          set -euo pipefail
+          name="immortalwrt-imagebuilder-${VERSION}-${TARGET}-${SUBTARGET}.Linux-x86_64"
+          url="https://downloads.immortalwrt.org/releases/${VERSION}/targets/${TARGET}/${SUBTARGET}/${name}.tar.zst"
+          echo "Downloading $url"
+          curl -fsSL -o ib.tar.zst "$url"
+          tar --zstd -xf ib.tar.zst
+          rm ib.tar.zst
+          mv "$name" ib
+          echo "IB=$PWD/ib" >> "$GITHUB_ENV"
+
+      - name: Patch ImageBuilder
+        run: python3 scripts/patch-imagebuilder.py "$IB"
+
+      - name: Register third-party feeds
+        run: |
+          set -euo pipefail
+          if [ -s config/repositories.extra ]; then
+            grep -vE '^\s*(#|$)' config/repositories.extra >> "$IB/repositories"
+          fi
+          cp -v keys/*.pem "$IB/keys/"
+          echo "--- repositories ---"
+          cat "$IB/repositories"
+
+      - name: Build image
+        run: |
+          set -euo pipefail
+          packages="$(sed 's/#.*//' config/packages.txt | tr -s '[:space:]' ' ')"
+          echo "PACKAGES=$packages"
+          make -C "$IB" image \
+            PROFILE="$PROFILE" \
+            PACKAGES="$packages" \
+            FILES="$PWD/files"
+
+      - name: Collect artifacts
+        id: collect
+        run: |
+          set -euo pipefail
+          out="$IB/bin/targets/${TARGET}/${SUBTARGET}"
+          ls -lh "$out"
+          echo "out=$out" >> "$GITHUB_OUTPUT"
+
+      - name: Verify image
+        run: |
+          bash scripts/verify-image.sh "${{ steps.collect.outputs.out }}" \
+            "$BOARD" config/packages.txt "$MAX_IMAGE_MIB"
+
+      - name: Summary
+        run: |
+          out="${{ steps.collect.outputs.out }}"
+          {
+            echo "## ImmortalWrt ${VERSION} for ${PROFILE}"
+            echo
+            echo "Kernel: $(grep -E '^kernel ' "$out"/*.manifest | awk '{print $NF}')"
+            echo
+            echo '```'
+            (cd "$out" && sha256sum ./*-squashfs-sysupgrade.itb)
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: immortalwrt-${{ env.VERSION }}-${{ env.PROFILE }}
+          path: |
+            ${{ steps.collect.outputs.out }}/*-squashfs-sysupgrade.itb
+            ${{ steps.collect.outputs.out }}/*.manifest
+            ${{ steps.collect.outputs.out }}/sha256sums
+          retention-days: 30
+          if-no-files-found: error
+
+  # Scheduled workflows are disabled after 60 days without a commit, so every run commits.
+  record-last-run:
+    needs: build
+    if: always()
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Record the run in README.md
+        env:
+          LINE: >-
+            Last run: ${{ needs.build.result }}, ImmortalWrt ${{ env.VERSION }},
+            [run #${{ github.run_number }}](${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }})
+            (${{ github.event_name }})
+        run: bash scripts/record-last-run.sh
