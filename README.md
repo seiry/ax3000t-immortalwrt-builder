@@ -7,8 +7,11 @@ travelmate already installed.
 
 Run it from the Actions tab (`Build image` → `Run workflow`, optionally with another
 release version). It also runs on every push that changes the build inputs, and weekly
-so the image picks up package updates within the release. The image is a workflow
-artifact, kept for 30 days.
+so the image picks up package updates within the release. Each image whose packages or
+`files/` differ from every earlier one becomes a GitHub release tagged
+`<version>-<fingerprint>` (the fingerprint hashes the manifest and the `files/` tree), so a
+weekly run with nothing new publishes nothing. Manual runs can turn `release` off for tests;
+every run also keeps a workflow artifact for 30 days.
 
 Every run rewrites the line below and commits it. That commit is what keeps GitHub from
 disabling the weekly schedule after 60 days without activity.
@@ -64,7 +67,7 @@ and drop the ones in the release's `profiles.json` (`default_packages` plus the 
 
 ## Flashing
 
-Download the artifact, check the image against `sha256sums`, and copy it over:
+Download the latest release, check the image against `sha256sums`, and copy it over:
 
 ```sh
 scp -O immortalwrt-*-xiaomi_mi-router-ax3000t-ubootmod-squashfs-sysupgrade.itb root@192.168.10.1:/tmp/

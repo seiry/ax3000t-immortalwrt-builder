@@ -6,6 +6,10 @@ on:
       version:
         description: ImmortalWrt release version
         default: "25.12.2"
+      release:
+        description: Publish the image as a GitHub release (off for test runs)
+        type: boolean
+        default: true
   push:
     branches: [main]
     paths:
@@ -35,6 +39,8 @@ env:
 jobs:
   build:
     runs-on: ubuntu-24.04
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v4
 
@@ -90,31 +96,65 @@ jobs:
 
       - name: Verify image
         run: |
+          set -o pipefail
           bash scripts/verify-image.sh "${{ steps.collect.outputs.out }}" \
-            "$BOARD" config/packages.txt "$MAX_IMAGE_MIB"
+            "$BOARD" config/packages.txt "$MAX_IMAGE_MIB" | tee verify.txt
 
-      - name: Summary
+      # The tag names the image's content: the package versions in the manifest plus the
+      # files/ overlay. A weekly rebuild with nothing new maps to an existing tag and is not
+      # released again.
+      - name: Stage release files
+        id: stage
         run: |
+          set -euo pipefail
           out="${{ steps.collect.outputs.out }}"
+          mkdir dist
+          cp "$out"/*-squashfs-sysupgrade.itb "$out"/*.manifest dist/
+          (cd dist && sha256sum -- *.itb *.manifest > sha256sums)
+          fingerprint=$( { cat dist/*.manifest; git rev-parse HEAD:files; } | sha256sum | cut -c1-7)
+          tag="${VERSION}-${fingerprint}"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          version_of() { awk -v p="$1" '$1 == p {print $3}' dist/*.manifest; }
           {
-            echo "## ImmortalWrt ${VERSION} for ${PROFILE}"
+            echo "## Xiaomi AX3000T (${PROFILE})"
             echo
-            echo "Kernel: $(grep -E '^kernel ' "$out"/*.manifest | awk '{print $NF}')"
+            echo "ImmortalWrt ${VERSION}, kernel $(version_of kernel)"
+            echo
+            echo "| Package | Version |"
+            echo "| --- | --- |"
+            for p in nikki mihomo-alpha luci-app-nikki travelmate luci-theme-argon; do
+              echo "| $p | $(version_of "$p") |"
+            done
             echo
             echo '```'
-            (cd "$out" && sha256sum ./*-squashfs-sysupgrade.itb)
+            cat verify.txt
+            echo
+            cat dist/sha256sums
             echo '```'
-          } >> "$GITHUB_STEP_SUMMARY"
+          } | tee notes.md >> "$GITHUB_STEP_SUMMARY"
 
       - uses: actions/upload-artifact@v4
         with:
-          name: immortalwrt-${{ env.VERSION }}-${{ env.PROFILE }}
-          path: |
-            ${{ steps.collect.outputs.out }}/*-squashfs-sysupgrade.itb
-            ${{ steps.collect.outputs.out }}/*.manifest
-            ${{ steps.collect.outputs.out }}/sha256sums
+          name: ax3000t-${{ steps.stage.outputs.tag }}
+          path: dist/
           retention-days: 30
           if-no-files-found: error
+
+      - name: Publish release
+        if: github.event_name != 'workflow_dispatch' || inputs.release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.stage.outputs.tag }}
+        run: |
+          set -euo pipefail
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "release $TAG already exists: same packages and files, nothing to publish" | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          gh release create "$TAG" dist/* \
+            --title "AX3000T ${TAG}" \
+            --notes-file notes.md \
+            --target "$GITHUB_SHA"
 
   # Scheduled workflows are disabled after 60 days without a commit, so every run commits.
   record-last-run:
