@@ -86,3 +86,18 @@ travelmate uplinks and the nikki profile survive. Files outside the keep lists d
 on 2026-12-16 the router carried a self-built `mihomo` (`perf-test2`) and a
 `MIHOMO_PPROF=1` line in `/etc/init.d/nikki`; both were replaced with the official
 packages before this builder existed, and an upgrade would have dropped them anyway.
+
+## Verifying a download
+
+Releases are immutable: once published, a release's tag and files can no longer be changed or
+deleted ([immutable releases](https://docs.github.com/en/code-security/supply-chain-security/understanding-your-software-supply-chain/immutable-releases),
+on for releases published from 2026-12-17). Every file a run publishes is also signed with this
+workflow's identity through
+[artifact attestations](https://docs.github.com/en/actions/concepts/security/artifact-attestations)
+(Sigstore, public transparency log), so a download can be traced to the run that built it:
+
+```sh
+gh attestation verify <file> -R seiry/ax3000t-immortalwrt-builder          # built by this repo's workflow
+gh release verify <tag> -R seiry/ax3000t-immortalwrt-builder               # the release is immutable and attested
+gh release verify-asset <tag> <file> -R seiry/ax3000t-immortalwrt-builder  # the file belongs to that release
+```
