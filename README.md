@@ -17,7 +17,7 @@ Every run rewrites the line below and commits it. That commit is what keeps GitH
 disabling the weekly schedule after 60 days without activity.
 
 <!-- last-run -->
-Last run: success, ImmortalWrt 25.12.2, [run #3](https://github.com/seiry/ax3000t-immortalwrt-builder/actions/runs/49820157236) (push) at 2026-12-16 14:32 UTC
+Last run: success, ImmortalWrt 25.12.2, [run #4](https://github.com/seiry/ax3000t-immortalwrt-builder/actions/runs/50047479942) (push) at 2026-12-17 12:01 UTC
 <!-- /last-run -->
 
 ## The router
