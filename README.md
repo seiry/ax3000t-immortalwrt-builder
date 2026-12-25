@@ -2,7 +2,8 @@
 
 Builds an official ImmortalWrt release image for one Xiaomi Mi Router AX3000T (the travel
 router) with the [ImageBuilder](https://openwrt.org/docs/guide-user/additional-software/imagebuilder),
-with the router's own package set baked in, so a fresh flash comes up with nikki and
+with the router's own package set baked in, so a fresh flash comes up with
+[sonikki](https://github.com/seiry/OpenWrt-sonikki) (Nikki with the Concord core) and
 travelmate already installed.
 
 Run it from the Actions tab (`Build image` → `Run workflow`, optionally with another
@@ -27,7 +28,7 @@ Last run: success, ImmortalWrt 25.12.2, [run #6](https://github.com/seiry/ax3000
 | Address | `192.168.10.1` on its LAN ports, `ssh root@192.168.10.1` (key login) |
 | Board | `xiaomi,mi-router-ax3000t-ubootmod`, OpenWrt U-Boot layout, `ubi` is 112 MiB at mtd8 |
 | Firmware (2026-12-16) | ImmortalWrt 25.12.1 r37978, kernel 6.12.94, mainline `mt76` Wi-Fi |
-| Role | travelmate joins a hotel or phone uplink on `radio1`, nikki proxies everything behind it |
+| Role | travelmate joins a hotel or phone uplink on `radio1`, sonikki proxies everything behind it |
 
 This is the mainline ImmortalWrt tree, not hanwckf's `immortalwrt-mt798x` that the Redmi
 AX6000 runs, so it shares no toolchain with that builder and needs none: the ImageBuilder
@@ -41,8 +42,9 @@ ships prebuilt packages. The `-ubootmod` profile matches the installed U-Boot; t
 | Check | Why |
 | --- | --- |
 | The image's `supported_devices` lacks `xiaomi,mi-router-ax3000t-ubootmod` | `sysupgrade -T` would refuse it without `-F` |
-| A package in `config/packages.txt` is missing from the manifest, or a `-` package is present | the router would come up without nikki, travelmate or the zh-cn UI |
-| `nikki`, `mihomo-alpha`, `travelmate` or `kmod-tun` is missing | they arrive only as dependencies |
+| A package in `config/packages.txt` is missing from the manifest, or a `-` package is present | the router would come up without sonikki, travelmate or the zh-cn UI |
+| `sonikki`, `travelmate` or `kmod-tun` is missing | they arrive only as dependencies |
+| `nikki`, `luci-app-nikki` or a `mihomo-*` package is present | sonikki replaces them, and mihomo alone is 57 MB |
 | The sysupgrade image is over 80 MiB | the remaining 32 MiB of `ubi` is the overlay |
 
 ## Layout
@@ -50,8 +52,8 @@ ships prebuilt packages. The `-ubootmod` profile matches the installed U-Boot; t
 | Path | What it is |
 | --- | --- |
 | `config/packages.txt` | Top-level packages on top of the profile defaults. |
-| `config/repositories.extra`, `keys/` | The nikki apk feed and its key, for the build. |
-| `files/` | Copied into the image: the nikki feed and key for `apk` on the router, and `sysupgrade.conf` entries that keep nikki's run directory and the feed keys across upgrades. |
+| `config/repositories.extra`, `keys/` | The sonikki apk feed and its key, for the build. |
+| `files/` | Copied into the image: the sonikki feed and key for `apk` on the router, and `sysupgrade.conf` entries that keep the run directory (`/etc/nikki/run`) and the feed keys across upgrades. |
 | `scripts/patch-imagebuilder.py` | Fixes a shell syntax error in the 25.12 ImageBuilder's `rootfs.mk`. |
 | `scripts/verify-image.sh` | The checks above. |
 
@@ -82,7 +84,7 @@ sysupgrade /tmp/immortalwrt-*-sysupgrade.itb
 ```
 
 The dry run must pass without `-F`. Settings in `/etc/config` are kept, so Wi-Fi,
-travelmate uplinks and the nikki profile survive. Files outside the keep lists do not:
+travelmate uplinks and the proxy profile (`/etc/nikki`) survive. Files outside the keep lists do not:
 on 2026-12-16 the router carried a self-built `mihomo` (`perf-test2`) and a
 `MIHOMO_PPROF=1` line in `/etc/init.d/nikki`; both were replaced with the official
 packages before this builder existed, and an upgrade would have dropped them anyway.

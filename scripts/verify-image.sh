@@ -46,8 +46,12 @@ while read -r line; do
   fi
 done <"$packages"
 
-for dep in nikki mihomo-alpha travelmate kmod-tun; do
+for dep in sonikki travelmate kmod-tun; do
   has "$dep" || fail "$dep (pulled in by the packages above) is missing from the image"
+done
+
+for replaced in nikki luci-app-nikki mihomo-alpha mihomo-meta; do
+  has "$replaced" && fail "$replaced is in the image although sonikki replaces it"
 done
 
 size=$(stat -c %s "$image")

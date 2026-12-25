@@ -124,7 +124,7 @@ jobs:
             echo
             echo "| Package | Version |"
             echo "| --- | --- |"
-            for p in nikki mihomo-alpha luci-app-nikki travelmate luci-theme-argon; do
+            for p in sonikki luci-app-sonikki travelmate luci-theme-argon; do
               echo "| $p | $(version_of "$p") |"
             done
             echo
